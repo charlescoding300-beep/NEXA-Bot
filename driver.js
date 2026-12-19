@@ -1193,6 +1193,7 @@ async function handle(msg) {
           await sendSound(sock, msg.jid, {
             filePath: msg.path, useVideoAudio: true, fit: 'cover',
             packName: msg.pack || 'NEXA', publisher: msg.author || '', emojis: ['🔊'],
+            durationSec: 20, maxDurationSec: 20,
           });
           ssLog('attempt ' + attempt + ' ok in ' + (Date.now() - t0) + 'ms');
           lastErr = null;
@@ -1247,7 +1248,7 @@ async function handle(msg) {
 // through the driver's own code above -- never let a command call them directly
 const ACTION_BLOCKED = new Set(['end', 'logout']);
 require('./lib/limit').install(sessions);
-require('./lib/guard').install({ sessions, db: () => db, log })
+require('./lib/guard').install({ sessions, db: () => db, log });
 
 (async () => {
   await detect();

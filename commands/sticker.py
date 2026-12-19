@@ -16,7 +16,7 @@ MAX_STATIC = 100 * 1024
 MAX_ANIM = 500 * 1024
 MAX_SECONDS = 8
 STATIC_TRIES = [92, 82, 70, 55, 40, 28]
-ANIM_TRIES = [(20, 62), (18, 52), (15, 42), (12, 32), (10, 22), (8, 12)]   # (fps, quality)
+ANIM_TRIES = [(30, 55), (24, 45), (20, 36), (15, 28), (12, 20), (8, 12)]   # (fps, quality)
 PACK_NAME = "NEXA"
 PACK_AUTHOR = ""
 PACK_EMOJI = "👾"
@@ -24,8 +24,8 @@ EMBED_EXIF = True      # if stickers ever show blank again, set this to False
 
 
 def fit(flags):
-    return (f"scale={SIZE}:{SIZE}:force_original_aspect_ratio=decrease:flags={flags},"
-            f"format=rgba,pad={SIZE}:{SIZE}:(ow-iw)/2:(oh-ih)/2:color=0x00000000,format=yuva420p")
+    return (f"scale={SIZE}:{SIZE}:force_original_aspect_ratio=increase:flags={flags},"
+            f"crop={SIZE}:{SIZE},format=yuva420p")
 
 
 async def sh(*args, timeout):
