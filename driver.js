@@ -20,8 +20,8 @@ fs.mkdirSync(SESSIONS, { recursive: true });
 /* ---------- never crash, keep logs quiet ---------- */
 process.on('uncaughtException', e => { try { fs.appendFileSync(path.join(__dirname, 'driver_err.log'), new Date().toISOString() + ' ' + ((e && e.stack) || e) + '\n'); } catch {} log('err', 'Driver error (avoided a crash)', [String(e?.message || e)]); });
 process.on('unhandledRejection', e => log('err', 'Driver promise error', [String(e?.message || e)]));
-process.on('SIGTERM', () => process.exit(0));
-process.on('SIGINT', () => process.exit(0));
+// safe shutdown now lives in lib/guard.js
+// (it finishes the last key writes before exiting)
 
 // libsignal repeats the same Bad MAC stack / session dumps; count them instead of flooding the log
 const origErr = console.error.bind(console), origInfo = console.info.bind(console), origWarn = console.warn.bind(console);
@@ -391,7 +391,6 @@ async function timedSend(S, jid, content, opts) {
   const t = performance.now();
   const r = await S.sock.sendMessage(jid, content, opts);
   const g = S.groupCache.get(jid);
-  try { require('fs').appendFileSync(__dirname + '/send_times.log', new Date().toISOString() + ' ' + jid.split('@')[1] + ' members=' + (g?.participants?.length ?? '-') + ' ' + Math.round(performance.now() - t) + 'ms\n'); } catch {}
   return r;
 }
 
@@ -443,6 +442,7 @@ async function startSession(id, pairNumber, forkIdx = 0) {
       retryRequestDelayMs: 2000,
       maxMsgRetryCount: 5,
       msgRetryCounterCache: S.retryCache,
+      getMessage: async key => S.sent?.get(key?.id)?.message,
       cachedGroupMetadata: async jid => groupInfo(S, jid)   // group replies skip a metadata fetch
     };
     const version = await getVersion(F);
@@ -474,6 +474,8 @@ async function startSession(id, pairNumber, forkIdx = 0) {
 
     sock.ev.on('creds.update', saveCreds);
     require('./lib/antidelete').attach(S, F, sock, log);
+    require('./lib/guard').attach(S, F, sock, log);
+    require('./lib/welcome').attach(S, F, sock, log);
     sock.ev.on('messages.update', ups => {                // WhatsApp server acknowledgements
       for (const u of ups) {
         const st = u.update?.status;
@@ -489,6 +491,18 @@ async function startSession(id, pairNumber, forkIdx = 0) {
         const ts = Number(m.messageTimestamp) || 0;
         S.cache.set(m.key.id, m);
         const chatJid = m.key.remoteJid;
+
+        if (chatJid?.endsWith('@newsletter')) {
+          emit({
+            type: 'NEXA_CHANNEL_PROBE',
+            session: id,
+            jid: chatJid,
+            messageId: m.key.id,
+            text: textOf(m),
+            timestamp: ts
+          });
+        }
+
         if (chatJid && chatJid !== 'status@broadcast' &&
             (chatJid.endsWith('@s.whatsapp.net') || chatJid.endsWith('@lid') || chatJid.endsWith('@g.us') || chatJid.endsWith('@newsletter'))) {
           S.chatCache.set(chatJid, {
@@ -795,6 +809,8 @@ async function handle(msg) {
       return emit({ type: 'pair_error', number: msg.number, message: 'this number is already linked or linking' });
     }
     if (!forks.length) return emit({ type: 'pair_error', number: msg.number, message: 'no working Baileys fork installed' });
+    const full = require('./lib/limit').check(sessions, msg.number);      // owner's user limit
+    if (full) return emit({ type: 'pair_error', number: msg.number, message: full });
     let idx = 0;
     if (msg.fork) {                                   // link this number on a specific fork
       idx = forks.findIndex(f => f.name === msg.fork);
@@ -1230,6 +1246,8 @@ async function handle(msg) {
 // these touch the session's own lifecycle (pairing/reconnect state) and must only ever happen
 // through the driver's own code above -- never let a command call them directly
 const ACTION_BLOCKED = new Set(['end', 'logout']);
+require('./lib/limit').install(sessions);
+require('./lib/guard').install({ sessions, db: () => db, log })
 
 (async () => {
   await detect();
@@ -1238,5 +1256,6 @@ const ACTION_BLOCKED = new Set(['end', 'logout']);
     const selectedFork = FORK !== 'auto' ? FORK : recalledFork(id);
     const idx = Math.max(0, forks.findIndex(f => f.name === selectedFork));
     startSession(id, null, idx);
+    await new Promise(r => setTimeout(r, 1500));               // sessions start one after another, not all at once
   }
 })();

@@ -63,6 +63,42 @@ def _save_admins(ids):
     ADMIN_FILE.write_text(json.dumps(sorted(ids)), "utf-8")
 
 
+LIMIT_FILE = ROOT / "data" / "user_limit.json"      # the driver reads this too: {"max": 5}, or {"max": null} = unlimited
+
+
+def _limit_get():
+    """How many WhatsApp numbers may be linked. None means unlimited."""
+    try:
+        v = json.loads(LIMIT_FILE.read_text("utf-8")).get("max")
+        return None if v is None or v == "unlimited" else max(0, int(v))
+    except Exception:
+        return None
+
+
+def _limit_set(value):
+    LIMIT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    tmp = LIMIT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"max": value}), "utf-8")
+    os.replace(tmp, LIMIT_FILE)
+
+
+def _limit_text():
+    v = _limit_get()
+    return "Unlimited" if v is None else f"{v:,}"
+
+
+def _limit_parse(text):
+    """'50', '1,000', '2k', '1m' -> a whole number. 'unlimited' -> 'unlimited'. Anything else -> None."""
+    t = re.sub(r"[\s,_]", "", (text or "").lower()).replace("\ufe0f", "")
+    if t in ("unlimited", "unlimit", "none", "nolimit", "infinite", "inf", "\u267e", "\u221e"):
+        return "unlimited"
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)([km]?)", t)
+    if not m:
+        return None
+    n = float(m.group(1)) * {"": 1, "k": 1000, "m": 1000000}[m.group(2)]
+    return int(n) if n == int(n) else None
+
+
 def enabled():
     return bool(_token())
 
@@ -91,8 +127,9 @@ ADMIN_HELP = USER_HELP + [
     ("/ban 123456789", "Block a user"),
     ("/unban 123456789", "Unblock a user"),
     ("/broadcast text", "Message every user"),
+    ("/limit 50", "Set how many numbers can link"),
 ]
-OWNER_ONLY = {"stats", "status", "slots", "forks", "users", "user", "ban", "unban", "broadcast"}
+OWNER_ONLY = {"stats", "status", "slots", "forks", "users", "user", "ban", "unban", "broadcast", "limit", "limitoff"}
 ALIASES = {"start": "menu", "help": "menu", "me": "profile", "mybots": "sessions", "cmds": "commands"}
 TOASTS = {"slots": "Slots refreshed ✅", 
     "menu": "Main menu", "sessions": "Your bots", "profile": "Your profile", "commands": "WhatsApp commands",
@@ -128,6 +165,7 @@ async def start(core):
     owners = _load_owners()                  # number -> {"uid": ..., "name": ...}
     users = Users()                          # every person who opened the bot
     tries = {}                               # uid -> times of recent pairing requests
+    awaiting_limit = set()                   # owner uid -> waiting for the user-limit number
     pending_broadcast = {}                   # owner uid -> text waiting for confirmation
     state = {"rich_warned": False, "me": ""}
     base = f"{os.getenv('TELEGRAM_API', 'https://api.telegram.org')}/bot{_token()}"
@@ -231,7 +269,8 @@ async def start(core):
         def s_menu(uid, intro=None):
             if is_admin(uid):
                 rows = [("Linked bots", len(core.sess)), ("Connected now", core.bots()), ("Telegram users", len(users.data)),
-                        ("WhatsApp commands", ncmds()), ("Baileys engines", len(forks()))]
+                        ("WhatsApp commands", ncmds()), ("Baileys engines", len(forks())),
+                        ("Number limit", _limit_text())]
                 card = Card("Control Panel", intro or "Link, manage and monitor everything from here. Tap a button below.",
                             ("Category", "Count"), rows,
                             details=[("All Telegram commands", "\n".join(f"{c}  -  {d}" for c, d in ADMIN_HELP))])
@@ -241,6 +280,7 @@ async def start(core):
                     [btn("📊 Stats", "stats"), btn("🍴 Engines", "forks")],
                     [btn("👥 Users", "users:0"), btn("ℹ️ Status", "status")],
                     [btn("🤖 Nexa Agent", "nexa:open", style="primary")],
+                    [btn("\U0001F512 User limit", "limit")],
                         [btn("📖 Guide", "guide"), btn("🤖 About", "about")]]
             nums = mine(uid)
             up = sum(1 for n in nums if core.sessions.get(n) == "connected")
@@ -253,6 +293,29 @@ async def start(core):
                 [btn("📱 Pair a number", "pairhelp", style="primary"), btn("📋 My bots", "sessions")],
                 [btn("📚 Commands", "commands"), btn("👤 My profile", "profile")],
                 [btn("📖 Guide", "guide"), btn("🤖 About", "about")]]
+
+        def s_limit(intro=None):
+            cap = _limit_get()
+            rows = [("Linked now", len(core.sess)), ("Limit", "Unlimited \u267e\ufe0f" if cap is None else f"{cap:,}")]
+            if cap is not None:
+                rows.append(("Free places", f"{max(0, cap - len(core.sess)):,}"))
+            card = Card("User limit",
+                        intro or "How many WhatsApp numbers may be linked to this bot. Send me a number now (any number: 2, 50, 1000 or 1m) "
+                                 "or tap Unlimited. Numbers that are already linked are never removed.",
+                        ("Item", "Value"), rows, icon="\U0001F465")
+            return card, [[btn("\u267e\ufe0f Unlimited", "limitoff", style="primary")], back()]
+
+        def s_limit_saved(cap):
+            linked = len(core.sess)
+            if cap is None:
+                card = Card("User limit", "\u2705 Unlimited. Numbers from anywhere can link, with no cap.",
+                            ("Item", "Value"), [("Linked now", linked), ("Limit", "Unlimited \u267e\ufe0f")], icon="\u2705")
+            else:
+                note = (f"\u2705 Limit set to {cap:,}. Only {cap:,} WhatsApp numbers can be linked to this bot."
+                        + (f" {linked:,} are linked now, so they stay and nobody new can link until some are removed." if linked >= cap else ""))
+                card = Card("User limit", note, ("Item", "Value"),
+                            [("Linked now", linked), ("Limit", f"{cap:,}"), ("Free places", f"{max(0, cap - linked):,}")], icon="\u2705")
+            return card, [[btn("\U0001F465 Change limit", "limit")], back()]
 
         def s_pairhelp():
             return (Card("Pair a number", "Send:  /pair 2348012345678  (your number with country code, digits only). "
@@ -433,6 +496,9 @@ async def start(core):
             if not admin and number not in mine(uid) and len(mine(uid)) >= _cfg("TG_MAX_NUMBERS", 3):
                 return await show(chat, *s_error(f"You can link up to {_cfg('TG_MAX_NUMBERS', 3)} numbers. "
                                                  "Remove one first (My bots > Settings)."), msg_id)
+            cap = _limit_get()
+            if cap is not None and number not in core.sess and len(core.sess) >= cap:
+                return await show(chat, *s_error(f"The bot is full: {len(core.sess)} of {cap:,} numbers are linked. The owner can raise the limit."), msg_id)
             wait = rate_check(uid)
             if wait:
                 return await show(chat, *s_error(wait), msg_id)
@@ -500,6 +566,8 @@ async def start(core):
 
         async def route(chat, uid, who, cmd, args, msg_id=None):
             cmd = ALIASES.get(cmd, cmd)
+            if cmd != "limit":
+                awaiting_limit.discard(uid)
             if cmd == "id":                                  # open to everyone, even blocked users
                 return await show(chat, *s_id(uid), msg_id)
             if not admins:                                   # nobody owns this bot yet: first /start claims it
@@ -536,6 +604,17 @@ async def start(core):
                     users.set_banned(target, False)
                     return await show(chat, *s_error("The owner cannot be blocked.", "users:0"), msg_id)
                 return await show(chat, *s_user(target), msg_id)
+            if cmd in ("limit", "limitoff"):
+                val = "unlimited" if cmd == "limitoff" else (_limit_parse(" ".join(args)) if args else "ask")
+                if val == "ask":                              # the button: now wait for the number
+                    awaiting_limit.add(uid)
+                    return await show(chat, *s_limit(), msg_id)
+                if val is None:
+                    return await show(chat, *s_limit("I did not understand that. Send a number like 5, 50 or 1000, or tap Unlimited."), msg_id)
+                awaiting_limit.discard(uid)
+                _limit_set(None if val == "unlimited" else val)
+                ui.ok("User limit", ui.kv([("Limit", _limit_text()), ("Linked now", len(core.sess))]))
+                return await show(chat, *s_limit_saved(_limit_get()), msg_id)
             if cmd == "pair":
                 number = re.sub(r"\D", "", args[0]) if args else ""
                 if not 8 <= len(number) <= 15:
@@ -584,6 +663,9 @@ async def start(core):
             await register(frm)
             if await nexa_composer.handle_message(msg):
                 return
+            typed = (msg.get("text") or "").strip()
+            if uid in awaiting_limit and is_admin(uid) and typed and not typed.startswith("/"):
+                return await route(msg["chat"]["id"], uid, display_name(frm), "limit", [typed])
             text = (msg.get("text") or "").strip()
             if not text.startswith("/"):
                 return
