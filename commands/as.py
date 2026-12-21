@@ -8,7 +8,7 @@ aliases = ["soundsticker"]
 category = "utility"
 description = "Video to WhatsApp sound sticker (animated sticker with tap-to-play sound)"
 heavy = True
-timeout = 180
+timeout = 260
 
 
 
@@ -57,7 +57,7 @@ async def run(ctx):
         # 1) the real thing: a native sound sticker (speaker icon)
         try:
             res = await ctx.core.request(ctx._out({"type": "soundsticker", "path": mp4, "jid": ctx.jid,
-                                     "pack": st.PACK_NAME, "author": st.PACK_AUTHOR}), timeout=90)
+                                     "pack": st.PACK_NAME, "author": st.PACK_AUTHOR}), timeout=240)
         except Exception as e:
             res = {"ok": False, "error": str(e)}
         T('driver replied: ' + repr(res))
