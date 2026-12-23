@@ -8,8 +8,10 @@ FONT = "sans"      # "sans" = bold-italic sans letters, "plain" = normal letters
 ANGRY = ["😤", "😒", "🙄", "😑", "😠", "🤨"]
 SWEET = ["😊", "😍", "🥰", "😘", "😌", "🤗", "😇", "😉", "🥳", "😋", "😎", "😁", "🤩"]
 SAD = ["🥺", "😔", "😢", "😞", "😟", "🥲", "😣", "😕"]
-MOODS = {"angry": ANGRY, "sweet": SWEET, "sad": SAD}
-NAMES = "Sweetheart|My Love|Darling|Honey|Angel|Princess|Baby|My Queen|Beloved|Sweetie|Lovebug|Sunshine|My Everything|Dearest|Precious|Cutie|Gorgeous|Beautiful|Lovely|Heartbeat|Cupcake|Muffin|Bunny|Peach|Cherry|Cookie|Dolly|Teddy|Bubbles|Pookie|Pumpkin|Marshmallow|Sweet Pea|Babycakes|Snugglebug|Dimples|Jellybean|Kitty|Coco|Blossom|My Happiness|My World|My Heart|Soulmate|My Treasure|My Blessing|My Jewel|Heartthrob|My Peace|My Favourite|My Forever|My Dream|My Smile|My Star|My Moon|My Flower|My Sunshine|My Sweet Girl|Queenie|Empress|Goddess|Lady Love|Miss Beautiful|Princessa|Bella|Belle|Diva|Duchess|Jewel|Rose|Fleur|Aphrodite|Starlight|Sweet Rose|Diamond|Ruby|Pearl|Serenity|Sugar|Sugarplum|Honeybun|Lovey|Boo|Boo Bear|Baby Doll|Sugar Lips|Sweet Angel|Pretty Girl|My Blossom|Little Star|Teddy Bear|Sweet Bunny|Honey Bee|Love Muffin|Miss Sunshine|Sweet Princess|Dream Girl|My Favourite Human|Babe|Bestie|Love Of My Life|Boo Boo Bear|Bae".split("|")
+SURPRISE = ["😲", "😮", "😱", "🤯", "😳", "😧"]
+MOODS = {"angry": ANGRY, "sweet": SWEET, "sad": SAD, "surprise": SURPRISE}
+LAST_MOOD = None
+NAMES = "Babe|Boo|Love|Dear|Honey|Baby|Buttercup|Cupcake|Bae|Hun|Buddy|Deary".split("|")
 PETS = tuple(NAMES)
 
 # (pattern on the reply text, mood, variants, keep the original lines under the sentence?)
@@ -45,6 +47,7 @@ RULES = [
     (r"CURRENT PREFIX", "angry", ["tell me the new prefix too, {p}", "you forgot to type the new prefix"], True),
     (r"VIEW ONCE DECRYPTED|VIEW-ONCE OPENED", "sweet", ["opened it for you", "got it, here you go"], True),
     (r"COULD NOT|FAILED|REFUSED|UNAVAILABLE", "sad", ["that didn't work, try again in a bit", "ugh that failed, try again {p}", "couldn't do that one, try again later"], False),
+    (r"NOT ADMIN", "sad", ["i'm not admin here, promote me first", "make me admin and try again, {p}", "i need admin rights for that one"], True),
 ]
 USAGE = ["you did that wrong, here's how", "{p} not like that, do it like this", "wrong way, try it like this"]
 
@@ -78,12 +81,14 @@ def _soft(s):
 
 
 def _compose(sentence, mood, body):
+    global LAST_MOOD
+    LAST_MOOD = mood
     name = random.choice(PETS)
     if "{p}" in sentence:
         sentence = sentence.replace("{p}", name)
     else:
         sentence = sentence.rstrip(" .") + ", " + name
-    faces = random.sample(MOODS[mood], k=random.choice((2, 3)))
+    faces = random.sample(MOODS[mood], k=1)
     out = _font(sentence) + " " + "".join(faces)
     if body:
         out += "\n" + "\n".join(_soft(b) for b in body)
@@ -104,7 +109,7 @@ def girlify(title, lines=()):
     bad = re.search(r"ERROR|FAIL|DENIED|TIMEOUT|NOT |CANNOT|COULD NOT|INVALID|WRONG", text)
     base = " — ".join(_soft(i) for i in items) or _soft(title)
     if bad:
-        return _compose(base, "angry", [])
+        return _compose(base, "surprise", [])
     return _compose(_soft(title) if items else base, "sweet", items)
 
 

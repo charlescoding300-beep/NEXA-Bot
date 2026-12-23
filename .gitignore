@@ -20,3 +20,9 @@ __pycache__/
 data.bak*/
 backup_old/
 providers/evolution-api/
+.env
+sessions/
+data/sessions.db
+data/sessions.db-wal
+data/sessions.db-shm
+data/sessions.pre_fix.db

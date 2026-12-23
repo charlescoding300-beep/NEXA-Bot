@@ -316,7 +316,28 @@ class Ctx:
         await self.core.send(self._out({"type": "send", "text": text}))
 
     async def reply(self, title, lines=(), mentions=None):
-        await self.send(design(title, lines), mentions=mentions)
+        text = design(title, lines)
+        try:
+            import voice
+            mood = voice.LAST_MOOD
+        except Exception:
+            mood = None
+        pic = None
+        if mood:
+            import random as _random
+            from pathlib import Path as _P
+            pics = sorted((_P(__file__).resolve().parent / "assets").glob(mood + "*.png"))
+            if pics:
+                pic = str(_random.choice(pics))
+        if pic:
+            await self.core.send(self._out({
+                "type": "send",
+                "media_path": pic,
+                "media_kind": "image",
+                "caption": text,
+            }))
+        else:
+            await self.send(text, mentions=mentions)
 
     async def send_media(self, kind, url, caption=""):
         """kind: image | video | audio | document | sticker. Quoted like everything else."""
